@@ -10,7 +10,7 @@ press sends the report to us — or they take the CSV and email it to
 `developer@excellolab.org` themselves. The report is only ever written to disk
 when they ask for it, so choosing to send costs them no stray file.
 
-Part of the [Kalulu](https://github.com/Excello-Recherche-Education/Kalulu)
+Part of the [Kalulu](https://github.com/Excello-Recherche-Education/Kalulu-Frontend)
 project by [Excello Recherche & Éducation](https://github.com/Excello-Recherche-Education).
 
 ---
@@ -57,19 +57,22 @@ project by [Excello Recherche & Éducation](https://github.com/Excello-Recherche
 5. **Send the report.** *Finish testing and send report* builds the CSV and
    opens a thank-you screen. **Send my report** delivers it to us in one press,
    with optional name and email so we can reply. A *Download the report* button
-   and a `mailto:` link sit below, for a tester who would rather send it
-   themselves and as the fallback when sending fails.
+   and a *Write the email* button, which opens a `mailto:` message, sit below,
+   for a tester who would rather send it themselves and as the fallback when
+   sending fails.
 
    Nothing is downloaded on arrival. A tester who means to press *Send my
    report* has no use for a file, and putting one in their downloads folder
    unasked invites them to email a second copy of what we already have. The
    download is one press away, and every failure message points at it.
 
-   This is the only time the checker talks to a server, and only the report is
-   sent: never the pack, and nothing else from the tester's computer. It posts
-   to the **dev** API — this is an internal tool, so it has no business
-   depending on a production deploy or adding traffic to the stack the game
-   relies on. Opening the page as `?api=prod` switches it.
+   This is the only time the checker sends anything to a server — listing and
+   downloading the packs only fetch — and only the report is sent: the flagged
+   entries and comments, the locale and pack version, and the name and email if
+   the tester gave them. Never the pack, and nothing else from the tester's
+   computer. It posts to the `checker_report` endpoint of the **dev** API —
+   this is an internal tool, so it has no business depending on a production
+   deploy or adding traffic to the stack the game relies on. Opening the page as `?api=prod` switches it.
 
 Opening a `.zip` by hand still works, from the bottom of the first screen or by
 dragging it onto the page. It is the way in when the storage cannot be reached,
@@ -96,9 +99,10 @@ so accented text survives being opened in Excel on Windows.
 
 ### In the editor
 
-Godot **4.7.1**. Open the project and press play. On desktop the file button is
-a normal file dialog, and the report is written next to the user data instead of
-being downloaded.
+Godot **4.7** (`config/features` in `project.godot`; the live build was
+exported with 4.7.2). Open the project and press play. On desktop the file
+button is a normal file dialog, and the report is written next to the user data
+instead of being downloaded.
 
 ### Building for the web
 
@@ -150,14 +154,16 @@ media the checker does not use. Handling that in a browser shapes the design:
   Desktop uses `HTTPRequest` normally. Either way the size on disk is what
   decides success, never the result code.
 - **Only `language.db` is written to disk.** SQLite needs a real file, so that
-  one ~600 KB file is extracted. Every recording is read straight out of the
-  ZIP when the tester presses play, through `AudioStreamMP3.load_from_buffer()`.
+  one file, about 1 MB, is extracted. Every recording is read straight out of
+  the ZIP when the tester presses play, through
+  `AudioStreamMP3.load_from_buffer()`.
   Nothing else is ever unpacked.
-- **`language.db` is the source of truth, not the CSV exports** shipped beside
-  it. Some released packs have an empty `words_list.csv` and
+- **`language.db` is the source of truth, not the CSV exports** older packs
+  shipped beside it. Some released packs have an empty `words_list.csv` and
   `syllables_list.csv` — `es_CO` is missing all 1622 words and 240 syllables
   from its exports — so reading the CSVs would silently hide most of a pack
-  from the tester.
+  from the tester. Kalulu-Languages has since removed those exports from every
+  pack (October 2026), but archives published before that still carry them.
 - **Sound file names follow the game.** `<Grapheme>-<Phoneme>.mp3` for a GP,
   `<text>.mp3` for a syllable or word, with the same character substitutions the
   Prof Tool applies. Lookups are matched on the decomposed form of the name,
@@ -226,7 +232,8 @@ godot --headless --path . --script tests/pack_smoke_test.gd -- ~/packs/fr_FR.zip
 ```
 
 It also prints how much of each pack has a usable recording, which is a quick
-way to see what a pack is missing:
+way to see what a pack is missing (a last column, how many entries have a
+lesson, is left out here):
 
 ```
 GP          118 entries     92 playable     26 missing recording
@@ -251,6 +258,14 @@ godot --headless --path . --script tests/download_test.gd -- fr_FR
 It really does transfer the pack, so it takes about as long as the download
 does. Passing here does *not* mean the web build can download: it runs on
 desktop, where `HTTPRequest` works and CORS does not exist.
+
+**The report's shape**, for the backend — writes the exact body the checker
+would post, with awkward cases (accents, an embedded comma and quote), so the
+endpoint's own contract test can check it accepts it. Nothing is sent:
+
+```bash
+godot --headless --path . --script tests/report_payload_dump.gd -- /tmp/payload.json
+```
 
 **The interface**, saving a picture of each screen so layout can be reviewed
 without opening the editor:
@@ -302,13 +317,14 @@ the same as the desktop ones.
 
 | Repository | Role |
 |---|---|
-| [Kalulu](https://github.com/Excello-Recherche-Education/Kalulu) | The game and the Prof Tool that authors packs |
+| [Kalulu-Frontend](https://github.com/Excello-Recherche-Education/Kalulu-Frontend) | The game |
+| [Kalulu-ProfTool](https://github.com/Excello-Recherche-Education/Kalulu-ProfTool) | The editor the packs are made with |
 | [Kalulu-Languages](https://github.com/Excello-Recherche-Education/Kalulu-Languages) | The packs themselves, published as releases |
-| Kalulu-AWS-Lambda | The backend the game talks to — the checker does not use it |
+| Kalulu-Backend (not public yet) | The backend the game talks to — the checker only posts finished reports to its `checker_report` endpoint |
 
 The checker downloads packs straight from the public `Languages-Checker/` folder
-of the `kalulu-app-language-packs` bucket, so it needs no backend and no
-credentials of its own. **Publishing a Kalulu-Languages release does not put a
+of the `kalulu-app-language-packs` bucket, so getting them needs no backend and
+no credentials of its own. **Publishing a Kalulu-Languages release does not put a
 pack in front of testers** — it has to be copied into that folder, which is a
 server-side copy and moves no bytes:
 
